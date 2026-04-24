@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>N-Back Task Game</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap');
+        
+        body {
+            font-family: 'Inter', 'Hiragino Kaku Gothic ProN', sans-serif;
+            background-color: #f8fafc;
+            touch-action: manipulation;
+        }
+
+        .stimulus-container {
+            min-height: 200px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.2s ease;
+        }
+
+        .stimulus-card {
+            animation: popIn 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+
+        @keyframes popIn {
+            0% { transform: scale(0.8); opacity: 0; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+
+        .feedback-correct { border: 4px solid #10b981 !important; }
+        .feedback-wrong { border: 4px solid #ef4444 !important; }
+        
+        /* Shape styles */
+        .shape { width: 100px; height: 100px; }
+        .circle { border-radius: 50%; }
+        .square { border-radius: 8px; }
+        .triangle {
+            width: 0; height: 0;
+            border-left: 50px solid transparent;
+            border-right: 50px solid transparent;
+            border-bottom: 86px solid;
+            background-color: transparent !important;
+        }
+    </style>
+</head>
+<body class="flex flex-col items-center justify-center min-h-screen p-4">
+
+    <!-- Game Container -->
+    <div id="game-app" class="w-full max-w-md bg-white rounded-3xl shadow-2xl p-6 overflow-hidden">
+        
+        <!-- Setup Screen -->
+        <div id="screen-setup" class="space-y-6">
+            <div class="text-center">
+                <h1 class="text-3xl font-extrabold text-slate-800">N-Back Task</h1>
+                <p class="text-slate-500 mt-2">脳を鍛えるワーキングメモリ訓練</p>
+            </div>
+
+            <div class="space-y-4">
+                <div>
+                    <label class="block text-sm font-semibold text-slate-700 mb-1">N (何個前と比べるか): <span id="val-n" class="text-blue-600">2</span></label>
+                    <input type="range" id="input-n" min="1" max="5" value="2" class="w-full h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-blue-600">
+                </div>
+
+                <div>
+                    <label class="block text-sm font-semibold text-slate-700 mb-1">刺激の種類:</label>
+                    <div class="grid grid-cols-3 gap-2">
+                        <button onclick="setStimType('number')" class="stim-type-btn p-2 rounded-xl border-2 border-blue-600 bg-blue-50 text-blue-700 font-bold" data-type="number">数字</button>
+                        <button onclick="setStimType('color')" class="stim-type-btn p-2 rounded-xl border-2 border-slate-200 text-slate-600 font-bold" data-type="color">色</button>
+                        <button onclick="setStimType('shape')" class="stim-type-btn p-2 rounded-xl border-2 border-slate-200 text-slate-600 font-bold" data-type="shape">図形</button>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-sm font-semibold text-slate-700 mb-1">表示速度 (秒):</label>
+                        <select id="input-speed" class="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg">
+                            <option value="3000">ゆっくり (3s)</option>
+                            <option value="2000" selected>普通 (2s)</option>
+                            <option value="1500">速い (1.5s)</option>
+                            <option value="1000">激ムズ (1s)</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-semibold text-slate-700 mb-1">試行回数:</label>
+                        <select id="input-trials" class="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg">
+                            <option value="10">10回</option>
+                            <option value="20" selected>20回</option>
+                            <option value="30">30回</option>
+                            <option value="50">50回</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+
+            <button onclick="startGame()" class="w-full py-4 bg-blue-600 hover:bg-blue-700 text-white rounded-2xl font-bold text-xl transition-all transform active:scale-95 shadow-lg shadow-blue-200">
+                トレーニング開始
+            </button>
+        </div>
+
+        <!-- Gameplay Screen -->
+        <div id="screen-play" class="hidden flex-col items-center space-y-8">
+            <div class="w-full flex justify-between items-center text-sm font-medium text-slate-400">
+                <span id="label-n-display">N = 2</span>
+                <span id="progress-text">1 / 20</span>
+            </div>
+
+            <div class="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
+                <div id="progress-bar" class="h-full bg-blue-500 transition-all duration-300" style="width: 0%"></div>
+            </div>
+
+            <div id="stimulus-area" class="stimulus-container w-64 h-64 bg-slate-50 rounded-3xl border-4 border-slate-100 shadow-inner relative">
+                <div id="stimulus-content" class="text-7xl font-black text-slate-800 stimulus-card"></div>
+                <!-- Visual feedback ring -->
+                <div id="feedback-ring" class="absolute inset-0 rounded-3xl pointer-events-none transition-all duration-150"></div>
+            </div>
+
+            <div id="controls" class="grid grid-cols-2 gap-4 w-full opacity-0 pointer-events-none transition-opacity duration-200">
+                <button onclick="handleAnswer(false)" class="flex flex-col items-center justify-center p-4 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-2xl transition-all active:scale-95">
+                    <span class="text-2xl font-bold">×</span>
+                    <span class="text-xs mt-1">違う [←]</span>
+                </button>
+                <button onclick="handleAnswer(true)" class="flex flex-col items-center justify-center p-4 bg-blue-100 hover:bg-blue-200 text-blue-700 rounded-2xl transition-all active:scale-95">
+                    <span class="text-2xl font-bold">○</span>
+                    <span class="text-xs mt-1">同じ [→]</span>
+                </button>
+            </div>
+            
+            <p id="hint-text" class="text-slate-400 text-xs text-center">
+                <span id="hint-n"></span>つ前のものと同じなら「○」を押してください
+            </p>
+        </div>
+
+        <!-- Result Screen -->
+        <div id="screen-result" class="hidden space-y-6 text-center">
+            <h2 class="text-2xl font-bold text-slate-800">トレーニング終了</h2>
+            
+            <div class="bg-blue-50 rounded-3xl p-8 space-y-4">
+                <div>
+                    <p class="text-slate-500 text-sm">正解率</p>
+                    <p id="res-accuracy" class="text-6xl font-black text-blue-600">0%</p>
+                    <div id="res-comment-container" class="mt-4 p-3 rounded-xl bg-white bg-opacity-60">
+                        <p id="res-comment" class="text-sm font-bold text-slate-700 leading-relaxed"></p>
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-4 pt-4 border-t border-blue-100">
+                    <div>
+                        <p class="text-slate-400 text-xs uppercase tracking-wider">正解数</p>
+                        <p id="res-correct" class="text-xl font-bold text-slate-700">0 / 0</p>
+                    </div>
+                    <div>
+                        <p class="text-slate-400 text-xs uppercase tracking-wider">平均反応速度</p>
+                        <p id="res-speed" class="text-xl font-bold text-slate-700">0.0s</p>
+                    </div>
+                </div>
+            </div>
+
+            <button onclick="resetGame()" class="w-full py-4 bg-slate-800 hover:bg-slate-900 text-white rounded-2xl font-bold transition-all transform active:scale-95">
+                もう一度挑戦する
+            </button>
+        </div>
+
+    </div>
+
+    <script>
+        // Game State
+        const state = {
+            n: 2,
+            stimType: 'number',
+            speed: 2000,
+            totalTrials: 20,
+            currentTrial: 0,
+            history: [],
+            results: [],
+            timer: null,
+            canAnswer: false,
+            startTime: 0,
+            
+            // Assets
+            colors: ['#ef4444', '#3b82f6', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899'],
+            shapes: ['circle', 'square', 'triangle']
+        };
+
+        // UI Elements
+        const screens = {
+            setup: document.getElementById('screen-setup'),
+            play: document.getElementById('screen-play'),
+            result: document.getElementById('screen-result')
+        };
+
+        // Event Listeners for Setup
+        document.getElementById('input-n').addEventListener('input', (e) => {
+            state.n = parseInt(e.target.value);
+            document.getElementById('val-n').textContent = state.n;
+        });
+
+        function setStimType(type) {
+            state.stimType = type;
+            document.querySelectorAll('.stim-type-btn').forEach(btn => {
+                const isActive = btn.dataset.type === type;
+                btn.className = `stim-type-btn p-2 rounded-xl border-2 transition-all font-bold ${
+                    isActive ? 'border-blue-600 bg-blue-50 text-blue-700' : 'border-slate-200 text-slate-600'
+                }`;
+            });
+        }
+
+        // Key Listeners
+        window.addEventListener('keydown', (e) => {
+            if (!state.canAnswer) return;
+            if (e.key === 'ArrowLeft') handleAnswer(false);
+            if (e.key === 'ArrowRight') handleAnswer(true);
+        });
+
+        function startGame() {
+            // Update State from UI
+            state.speed = parseInt(document.getElementById('input-speed').value);
+            state.totalTrials = parseInt(document.getElementById('input-trials').value);
+            state.currentTrial = 0;
+            state.history = [];
+            state.results = [];
+            
+            // Update UI
+            document.getElementById('label-n-display').textContent = `N = ${state.n}`;
+            document.getElementById('hint-n').textContent = state.n;
+            showScreen('play');
+            
+            // Start Loop
+            nextTrial();
+        }
+
+        function showScreen(key) {
+            Object.keys(screens).forEach(k => screens[k].classList.add('hidden'));
+            screens[key].classList.remove('hidden');
+            if (key === 'play') screens[key].classList.add('flex');
+        }
+
+        function nextTrial() {
+            if (state.currentTrial >= state.totalTrials) {
+                endGame();
+                return;
+            }
+
+            state.canAnswer = false;
+            document.getElementById('controls').classList.add('opacity-0', 'pointer-events-none');
+            document.getElementById('feedback-ring').className = "absolute inset-0 rounded-3xl pointer-events-none transition-all duration-150";
+
+            // Generate Stimulus
+            const stim = generateStimulus();
+            state.history.push(stim);
+            state.currentTrial++;
+
+            // Update Progress
+            document.getElementById('progress-text').textContent = `${state.currentTrial} / ${state.totalTrials}`;
+            document.getElementById('progress-bar').style.width = `${(state.currentTrial / state.totalTrials) * 100}%`;
+
+            // Display Stimulus
+            renderStimulus(stim);
+
+            // Set Interaction Window
+            const needsAnswer = state.currentTrial > state.n;
+            
+            setTimeout(() => {
+                if (needsAnswer) {
+                    state.canAnswer = true;
+                    state.startTime = Date.now();
+                    document.getElementById('controls').classList.remove('opacity-0', 'pointer-events-none');
+                }
+            }, 100);
+
+            // Set Timeout for next trial
+            state.timer = setTimeout(() => {
+                if (needsAnswer && state.canAnswer) {
+                    // Record as missed
+                    recordResult(null);
+                }
+                clearStimulus();
+                setTimeout(nextTrial, 300); // Small gap between stimuli
+            }, state.speed);
+        }
+
+        function generateStimulus() {
+            // Logic to occasionally force a match (approx 35% of the time after N trials)
+            if (state.currentTrial >= state.n && Math.random() < 0.35) {
+                return state.history[state.history.length - state.n];
+            }
+
+            if (state.stimType === 'number') {
+                return Math.floor(Math.random() * 9) + 1;
+            } else if (state.stimType === 'color') {
+                return state.colors[Math.floor(Math.random() * state.colors.length)];
+            } else {
+                return state.shapes[Math.floor(Math.random() * state.shapes.length)];
+            }
+        }
+
+        function renderStimulus(stim) {
+            const container = document.getElementById('stimulus-content');
+            container.innerHTML = '';
+            container.className = "text-7xl font-black text-slate-800 stimulus-card";
+            
+            if (state.stimType === 'number') {
+                container.textContent = stim;
+            } else if (state.stimType === 'color') {
+                container.style.backgroundColor = stim;
+                container.classList.add('w-24', 'h-24', 'rounded-full');
+            } else if (state.stimType === 'shape') {
+                const shapeEl = document.createElement('div');
+                shapeEl.className = `shape ${stim}`;
+                if (stim === 'triangle') {
+                    shapeEl.style.borderBottomColor = '#334155';
+                } else {
+                    shapeEl.style.backgroundColor = '#334155';
+                }
+                container.appendChild(shapeEl);
+            }
+        }
+
+        function clearStimulus() {
+            document.getElementById('stimulus-content').innerHTML = '';
+            document.getElementById('stimulus-content').style.backgroundColor = 'transparent';
+        }
+
+        function handleAnswer(userAnswer) {
+            if (!state.canAnswer) return;
+            state.canAnswer = false;
+            
+            const reactionTime = Date.now() - state.startTime;
+            const target = state.history[state.history.length - 1];
+            const previous = state.history[state.history.length - 1 - state.n];
+            const isCorrectMatch = (target === previous);
+            
+            const isUserRight = (userAnswer === isCorrectMatch);
+            
+            // Feedback UI
+            const ring = document.getElementById('feedback-ring');
+            ring.classList.add(isUserRight ? 'feedback-correct' : 'feedback-wrong');
+            
+            recordResult(isUserRight, reactionTime);
+            
+            // Visual feedback for buttons if used mouse/touch
+            document.getElementById('controls').classList.add('opacity-40', 'pointer-events-none');
+        }
+
+        function recordResult(isCorrect, reactionTime = 0) {
+            if (state.currentTrial > state.n) {
+                state.results.push({ isCorrect, reactionTime });
+            }
+        }
+
+        function getComment(accuracy, n) {
+            if (accuracy === 100) {
+                return { text: "完璧です！あなたの集中力は神レベル。次はさらに高いNに挑戦しましょう！", color: "text-yellow-600" };
+            } else if (accuracy >= 90) {
+                return { text: "素晴らしい！驚異的な正解率です。脳がフル回転していますね！", color: "text-green-600" };
+            } else if (accuracy >= 70) {
+                return { text: "いい調子です！この調子でトレーニングを続ければ、もっと記憶力が向上します。", color: "text-blue-600" };
+            } else if (accuracy >= 40) {
+                return { text: "お疲れ様でした！少しずつ脳が慣れてきているはずです。焦らず続けていきましょう。", color: "text-slate-600" };
+            } else {
+                return { text: "まずは1つずつ確実に。スピードを落として練習してみるのも手ですよ！", color: "text-red-500" };
+            }
+        }
+
+        function endGame() {
+            clearTimeout(state.timer);
+            
+            const validResults = state.results.filter(r => r.isCorrect !== null);
+            const correctCount = validResults.filter(r => r.isCorrect).length;
+            const totalAnswerable = state.totalTrials - state.n;
+            const accuracy = Math.round((correctCount / totalAnswerable) * 100) || 0;
+            
+            const avgSpeed = validResults.length > 0 
+                ? (validResults.reduce((acc, r) => acc + r.reactionTime, 0) / validResults.length / 1000).toFixed(2)
+                : "0.00";
+
+            // UI Update
+            document.getElementById('res-accuracy').textContent = `${accuracy}%`;
+            document.getElementById('res-correct').textContent = `${correctCount} / ${totalAnswerable}`;
+            document.getElementById('res-speed').textContent = `${avgSpeed}s`;
+            
+            // Set Comment
+            const feedback = getComment(accuracy, state.n);
+            const commentEl = document.getElementById('res-comment');
+            commentEl.textContent = feedback.text;
+            commentEl.className = `text-sm font-bold leading-relaxed ${feedback.color}`;
+            
+            showScreen('result');
+        }
+
+        function resetGame() {
+            showScreen('setup');
+        }
+    </script>
+</body>
+</html>
